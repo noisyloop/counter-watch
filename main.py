@@ -3,6 +3,8 @@ sys.dont_write_bytecode = True
 import argparse
 import asyncio
 import hashlib
+import json
+from ipaddress import ip_address
 from inspection import Inspection
 from rich.text import Text
 from collections import OrderedDict
@@ -14,6 +16,9 @@ from metadata import Metadata
 
 async def run(args):
     devices = OrderedDict()
+    trusted = json.load(open(args.config, encoding='utf-8')) if args.config else {}
+    trusted_ble = set(trusted.get('ble', []))
+    trusted_ips = {str(ip_address(ip)) for ip in trusted.get('ips', [])}
     monitor = Monitor(args.subnet) if args.subnet else None
     scanner = sniffer = None
     metadata = Metadata(monitor.networks, args.country_db) if monitor else None
@@ -52,6 +57,7 @@ async def run(args):
             sniffer = AsyncSniffer(iface=args.interface, store=False, prn=packet,
                                    filter="ip or ip6")
             sniffer.start()
+            await asyncio.sleep(.5)
         with Live(refresh_per_second=4) as live:
             while True:
                 phase = "" if not inspection else (" | Baseline: keep new gadget off" if monotonic() < inspection.deadline else " | Inspection: power on gadget")
@@ -63,12 +69,18 @@ async def run(args):
                     if now-last > 60:
                         del devices[key]
                         continue
-                    label = inspection.compare(("ble", key), now) if inspection else ""
+                    label = 'Trusted' if key in trusted_ble else (inspection.compare(("ble", key), now) if inspection else "")
                     table.add_row("BLE", key, Text(f"{name[:60]} | {rssi:.0f} dBm | seen {now-first:.0f}s | {label}"))
                 if monitor:
                     for src,dst,size,count in monitor.snapshot():
                         label = inspection.traffic((src,dst),size,now) if inspection else ""
+                        if monitor.periodic(src,dst,now):
+                            label += '; recurring bursts'
+                        if src in trusted_ips:
+                            label = 'Trusted'
                         table.add_row(src,dst,f"{size:,} observed bytes / {count} packets (60s) | {metadata.country(dst)} | {label}")
+                    for source in monitor.hosts(now):
+                        table.add_row(source, 'Observed local host', 'Trusted' if source in trusted_ips else 'Seen within 60s')
                     for source, name in metadata.recent(now):
                         table.add_row(source, "DNS query", Text(name))
                 if sniffer and not sniffer.running:
@@ -76,10 +88,12 @@ async def run(args):
                 live.update(table)
                 await asyncio.sleep(.5)
     finally:
-        if scanner:
-            await scanner.stop()
-        if sniffer and sniffer.running:
-            sniffer.stop()
+        try:
+            if sniffer and sniffer.running:
+                sniffer.stop()
+        finally:
+            if scanner:
+                await scanner.stop()
         devices.clear()
         if monitor:
             monitor.flows.clear()
@@ -96,6 +110,7 @@ if __name__ == "__main__":
     p.add_argument("--upload-bytes", type=int, default=1000000)
     p.add_argument("--dns", action="store_true", help="Opt in to displaying visible DNS query names")
     p.add_argument("--country-db", help="Local MaxMind country MMDB file")
+    p.add_argument("--config", help="Optional JSON trusted device list")
     a = p.parse_args()
     if a.inspect < 0 or a.upload_bytes <= 0:
         p.error("Invalid inspection duration or byte threshold")
