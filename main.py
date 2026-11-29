@@ -10,11 +10,13 @@ from time import monotonic
 from rich.live import Live
 from rich.table import Table
 from monitor import Monitor
+from metadata import Metadata
 
 async def run(args):
     devices = OrderedDict()
     monitor = Monitor(args.subnet) if args.subnet else None
     scanner = sniffer = None
+    metadata = Metadata(monitor.networks, args.country_db) if monitor else None
     inspection = Inspection(monotonic(), args.inspect, upload=args.upload_bytes) if args.inspect else None
 
     def advertisement(device, adv):
@@ -38,12 +40,17 @@ async def run(args):
             scanner = BleakScanner(advertisement, scanning_mode="active" if args.active else "passive")
             await scanner.start()
         if monitor:
-            from scapy.all import AsyncSniffer, IP
+            from scapy.all import AsyncSniffer, IP, IPv6, DNS, DNSQR
             def packet(p):
-                if IP in p:
-                    monitor.observe(p[IP].src, p[IP].dst, len(p[IP]))
+                layer = p.getlayer(IP) or p.getlayer(IPv6)
+                if layer is None:
+                    return
+                monitor.observe(layer.src, layer.dst, len(layer))
+                if args.dns and DNS in p and p[DNS].qr == 0 and DNSQR in p:
+                    name = p[DNSQR].qname.decode("ascii", errors="replace")
+                    metadata.dns(layer.src, name)
             sniffer = AsyncSniffer(iface=args.interface, store=False, prn=packet,
-                                   filter="ip")
+                                   filter="ip or ip6")
             sniffer.start()
         with Live(refresh_per_second=4) as live:
             while True:
@@ -61,7 +68,9 @@ async def run(args):
                 if monitor:
                     for src,dst,size,count in monitor.snapshot():
                         label = inspection.traffic((src,dst),size,now) if inspection else ""
-                        table.add_row(src,dst,f"{size:,} observed bytes / {count} packets (60s) | {label}")
+                        table.add_row(src,dst,f"{size:,} observed bytes / {count} packets (60s) | {metadata.country(dst)} | {label}")
+                    for source, name in metadata.recent(now):
+                        table.add_row(source, "DNS query", Text(name))
                 if sniffer and not sniffer.running:
                     raise RuntimeError("Packet capture stopped; check capture permissions and interface")
                 live.update(table)
@@ -74,15 +83,19 @@ async def run(args):
         devices.clear()
         if monitor:
             monitor.flows.clear()
+        if metadata:
+            metadata.close()
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Local authorized wireless and network observations")
     p.add_argument("--ble", action="store_true")
     p.add_argument("--active", action="store_true", help="Explicitly permit BLE scan requests")
     p.add_argument("--interface")
-    p.add_argument("--subnet", help="Authorized local IPv4 CIDR")
+    p.add_argument("--subnet", help="Authorized IPv4/IPv6 CIDRs, comma separated")
     p.add_argument("--inspect", type=int, default=0, help="Baseline duration in seconds; 0 disables")
     p.add_argument("--upload-bytes", type=int, default=1000000)
+    p.add_argument("--dns", action="store_true", help="Opt in to displaying visible DNS query names")
+    p.add_argument("--country-db", help="Local MaxMind country MMDB file")
     a = p.parse_args()
     if a.inspect < 0 or a.upload_bytes <= 0:
         p.error("Invalid inspection duration or byte threshold")
