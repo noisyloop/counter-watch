@@ -27,8 +27,7 @@ New observations are not proof of association with the gadget.
 --upload-bytes sets the minimum elevated observed-byte threshold (default
 1000000); the rule also requires three times the baseline peak. Use a
 baseline of at least 60 seconds for meaningful rolling-window comparison.
-Periodic burst rules exist as a standalone helper but are not connected
-to live capture yet. Baselines are bounded and discarded on exit.
+Periodic burst rules are connected to live capture. Baselines are bounded and discarded on exit.
 Tests are provided but have not been executed in this environment.
 
 ## Network metadata
@@ -41,3 +40,14 @@ Add --country-db /path/to/GeoLite2-Country.mmdb to use a separately obtained
 local MaxMind-compatible country database. No automatic download or lookup
 service is used. Country is approximate and does not establish ownership,
 physical server location or malicious behavior.
+
+## Inventory and trust
+Local host inventory shows scoped IP sources observed in the last minute,
+including local-only traffic. It is not an active Wi-Fi scan or a complete
+device list. Copy config.example.json to config.json and add known BLE
+fingerprints or IP addresses; run with --config config.json. Trusted
+entries remain visible but their review labels are suppressed. IP addresses
+can be reassigned and BLE fingerprints can collide; review trust regularly.
+Recurring bursts require at least five burst starts with roughly regular
+intervals (20 percent tolerance, at least ten seconds). Normal cloud
+keepalives can trigger this informational label.
