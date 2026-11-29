@@ -10,13 +10,13 @@ On a network you own/administer, run:
 `python -B main.py --interface eth0 --subnet 192.168.1.0/24`
 Replace interface and subnet with your actual authorized scope.
 Whole-network visibility requires a gateway or mirrored interface.
-Only IPv4 public-destination packet metadata is summarized. Counts include
+IPv4 and IPv6 public-destination packet metadata is summarized. Counts include
 headers and retransmissions and are bounded approximations, not application
 upload sizes. No payloads or packet files are retained. No external lookups.
 BLE fingerprints are coarse groups and may collide or split.
 
 Run tests: `python -B -m unittest discover -s tests`.
-This is a preview, not a spyware detector. No automated verdicts, geo-IP,
+This is a preview, not a spyware detector. No automated verdicts,
 locator or smart-glasses classification yet. Physical
 hardware and cross-platform testing remain required.
 
@@ -30,3 +30,14 @@ baseline of at least 60 seconds for meaningful rolling-window comparison.
 Periodic burst rules exist as a standalone helper but are not connected
 to live capture yet. Baselines are bounded and discarded on exit.
 Tests are provided but have not been executed in this environment.
+
+## Network metadata
+Use --subnet with comma-separated authorized IPv4 and IPv6 CIDRs.
+Add --dns to display recent visible DNS query names from scoped sources.
+DNS names can reveal private browsing activity; enable only on authorized
+networks. Encrypted DNS and cached queries may not be visible. Queries
+are not evidence of a successful connection and are not linked to IPs.
+Add --country-db /path/to/GeoLite2-Country.mmdb to use a separately obtained
+local MaxMind-compatible country database. No automatic download or lookup
+service is used. Country is approximate and does not establish ownership,
+physical server location or malicious behavior.
