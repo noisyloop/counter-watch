@@ -3,7 +3,8 @@ sys.dont_write_bytecode = True
 import argparse
 import asyncio
 import hashlib
-import json
+from inspection import Inspection
+from rich.text import Text
 from collections import OrderedDict
 from time import monotonic
 from rich.live import Live
@@ -14,12 +15,15 @@ async def run(args):
     devices = OrderedDict()
     monitor = Monitor(args.subnet) if args.subnet else None
     scanner = sniffer = None
+    inspection = Inspection(monotonic(), args.inspect, upload=args.upload_bytes) if args.inspect else None
 
     def advertisement(device, adv):
         # Coarse grouping, not a unique physical identity.
         key = hashlib.sha256(repr((adv.local_name, sorted(adv.service_uuids),
             sorted((k, len(v)) for k,v in adv.manufacturer_data.items()))).encode()).hexdigest()[:12]
         now = monotonic()
+        if inspection:
+            inspection.compare(('ble', key), now)
         old = devices.get(key)
         rssi = adv.rssi if old is None else .25 * adv.rssi + .75 * old[1]
         devices[key] = (adv.local_name or "Unnamed", rssi, now,
@@ -43,7 +47,8 @@ async def run(args):
             sniffer.start()
         with Live(refresh_per_second=4) as live:
             while True:
-                table = Table(title="Counter-Watch | observations, not spyware verdicts")
+                phase = "" if not inspection else (" | Baseline: keep new gadget off" if monotonic() < inspection.deadline else " | Inspection: power on gadget")
+                table = Table(title="Counter-Watch | observations, not spyware verdicts" + phase)
                 for col in ("Source", "Identity", "Observation"):
                     table.add_column(col)
                 now = monotonic()
@@ -51,10 +56,12 @@ async def run(args):
                     if now-last > 60:
                         del devices[key]
                         continue
-                    table.add_row("BLE", key, f"{name[:60]} | {rssi:.0f} dBm | seen {now-first:.0f}s")
+                    label = inspection.compare(("ble", key), now) if inspection else ""
+                    table.add_row("BLE", key, Text(f"{name[:60]} | {rssi:.0f} dBm | seen {now-first:.0f}s | {label}"))
                 if monitor:
                     for src,dst,size,count in monitor.snapshot():
-                        table.add_row(src,dst,f"{size:,} observed bytes / {count} packets (60s)")
+                        label = inspection.traffic((src,dst),size,now) if inspection else ""
+                        table.add_row(src,dst,f"{size:,} observed bytes / {count} packets (60s) | {label}")
                 if sniffer and not sniffer.running:
                     raise RuntimeError("Packet capture stopped; check capture permissions and interface")
                 live.update(table)
@@ -74,7 +81,11 @@ if __name__ == "__main__":
     p.add_argument("--active", action="store_true", help="Explicitly permit BLE scan requests")
     p.add_argument("--interface")
     p.add_argument("--subnet", help="Authorized local IPv4 CIDR")
+    p.add_argument("--inspect", type=int, default=0, help="Baseline duration in seconds; 0 disables")
+    p.add_argument("--upload-bytes", type=int, default=1000000)
     a = p.parse_args()
+    if a.inspect < 0 or a.upload_bytes <= 0:
+        p.error("Invalid inspection duration or byte threshold")
     if not a.ble and not a.subnet:
         p.error("Choose --ble or --subnet")
     if a.subnet and not a.interface:
