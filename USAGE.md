@@ -17,5 +17,16 @@ BLE fingerprints are coarse groups and may collide or split.
 
 Run tests: `python -B -m unittest discover -s tests`.
 This is a preview, not a spyware detector. No automated verdicts, geo-IP,
-baseline alerts, locator or smart-glasses classification yet. Physical
+locator or smart-glasses classification yet. Physical
 hardware and cross-platform testing remain required.
+
+## New purchase inspection
+Run with --inspect 60 to learn a 60-second baseline before powering on a
+new gadget. Use --ble, or the authorized interface/subnet options above.
+New observations are not proof of association with the gadget.
+--upload-bytes sets the minimum elevated observed-byte threshold (default
+1000000); the rule also requires three times the baseline peak. Use a
+baseline of at least 60 seconds for meaningful rolling-window comparison.
+Periodic burst rules exist as a standalone helper but are not connected
+to live capture yet. Baselines are bounded and discarded on exit.
+Tests are provided but have not been executed in this environment.
